@@ -100,7 +100,7 @@ func (a *App) checkStaged(ctx context.Context, cs *domain.ChangeSet) (*domain.Gu
 
 // checkUnpublished evaluates every commit not yet on any remote, one by one,
 // so a secret added and later removed is still caught before it is public.
-// Only blocking rules matter here; warnings were shown at commit time.
+// Include secret warnings because commits created outside Vorq may not have shown them.
 func (a *App) checkUnpublished(ctx context.Context, root string) (*domain.GuardReport, error) {
 	s, err := guardScanner(root)
 	if err != nil {
@@ -124,7 +124,7 @@ func (a *App) checkUnpublished(ctx context.Context, root string) (*domain.GuardR
 		}
 		report.Commits++
 		for _, f := range s.ScanPatch(patch) {
-			if f.Blocking {
+			if f.Blocking || f.Category == domain.GuardSecret {
 				f.Commit = hash
 				report.Findings = append(report.Findings, f)
 			}
@@ -148,9 +148,19 @@ func PushRemediation(r *domain.GuardReport) []string {
 	}
 }
 
+// GuardHint gives both interfaces the same guidance for a generic finding.
+func GuardHint(findings []domain.GuardFinding) string {
+	for _, f := range findings {
+		if f.Rule == "generic-secret" {
+			return "Para valores comprovadamente fictícios, use fake- ou example-, ou adicione " + secrets.InlineAllow + " à linha quando couber."
+		}
+	}
+	return ""
+}
+
 // withheldFromAI decides, per file, whether text may be sent to the AI. Every
 // line counts (added, removed and context lines are all sent), plus the path
-// rules: a blocking secret keeps the whole file out.
+// rules: any secret finding keeps the whole file out.
 func withheldFromAI(s *secrets.Scanner, path, text string) bool {
 	return s.PathFinding(path) != nil || secrets.HasSecret(s.ScanContent(path, text))
 }

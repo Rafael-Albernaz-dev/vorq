@@ -713,7 +713,7 @@ func newPushCmd(appCore app.PushService) *cobra.Command {
 			"após confirmação. Múltiplos remotes sem origin exigem upstream explícito.\n" +
 			"O destino e HEAD são revalidados antes de enviar. Nenhum fetch automático.\n" +
 			"Antes de enviar, avalia cada commit que ainda não existe em nenhum remote:\n" +
-			"segredo ou marcador de conflito bloqueia e o vorq mostra como corrigir\n" +
+			"achados bloqueantes de segredo ou conflito mostram como corrigir\n" +
 			"(nunca reescreve o histórico sozinho). --allow-secrets permite seguir\n" +
 			"após digitar CONFIRMAR; em scripts, --allow-secrets --yes.",
 		Example: "  vorq push\n  vorq push --yes\n  vorq push --allow-secrets",

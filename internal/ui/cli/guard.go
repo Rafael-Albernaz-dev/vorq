@@ -37,6 +37,9 @@ func printGuard(out io.Writer, report *domain.GuardReport) {
 			printFinding(out, f)
 		}
 	}
+	if hint := app.GuardHint(report.Findings); hint != "" {
+		fmt.Fprintln(out, subtleStyle.Render(hint))
+	}
 }
 
 func printFinding(out io.Writer, f domain.GuardFinding) {

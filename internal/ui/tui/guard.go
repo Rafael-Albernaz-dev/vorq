@@ -27,7 +27,7 @@ var guardCategory = map[string]string{
 func guardFindingLines(fs []domain.GuardFinding) []string {
 	var lines []string
 	for _, f := range fs {
-		lines = append(lines, fmt.Sprintf("• [%s] %s — %s", guardCategory[f.Category], f.Location(), f.Message))
+		lines = append(lines, fmt.Sprintf("• [%s] %s — %s (%s)", guardCategory[f.Category], f.Location(), f.Message, f.Rule))
 		if f.Excerpt != "" {
 			lines = append(lines, "    "+f.Excerpt)
 		}
@@ -53,6 +53,9 @@ func guardSummary(r *domain.GuardReport) string {
 		fmt.Fprintf(&b, "\n\nAvisos (não bloqueiam) · %d:\n", len(warnings))
 		b.WriteString(strings.Join(guardFindingLines(warnings), "\n"))
 	}
+	if hint := app.GuardHint(r.Findings); hint != "" {
+		b.WriteString("\n" + hint)
+	}
 	return b.String()
 }
 
@@ -76,6 +79,9 @@ func (m *Model) guardBody() string {
 	}
 	body := fmt.Sprintf("%d achado(s) bloqueante(s). Valores sempre mascarados.\n\n", len(r.Blocking()))
 	body += strings.Join(guardFindingLines(r.Blocking()), "\n")
+	if hint := app.GuardHint(r.Blocking()); hint != "" {
+		body += "\n" + hint
+	}
 	if m.guardFor == modalPush {
 		body += "\n\nComo corrigir (o vorq não reescreve o histórico):"
 		for _, step := range app.PushRemediation(r) {
@@ -132,7 +138,12 @@ func guardError(err error) error {
 	if !errors.As(err, &blocked) {
 		return err
 	}
-	return fmt.Errorf("%w\n\n%s", err, strings.Join(guardFindingLines(blocked.Report.Blocking()), "\n"))
+	findings := blocked.Report.Blocking()
+	lines := guardFindingLines(findings)
+	if hint := app.GuardHint(findings); hint != "" {
+		lines = append(lines, hint)
+	}
+	return fmt.Errorf("%w\n\n%s", err, strings.Join(lines, "\n"))
 }
 
 func guardResultNote(overridden, warnings []domain.GuardFinding) string {

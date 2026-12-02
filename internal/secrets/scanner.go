@@ -150,10 +150,10 @@ func (s *Scanner) ScanContent(p string, content string) []domain.GuardFinding {
 	return append(out, s.keep(fs.done())...)
 }
 
-// HasSecret reports whether findings contain a blocking secret.
+// HasSecret reports whether findings contain a secret, regardless of Git severity.
 func HasSecret(findings []domain.GuardFinding) bool {
 	for _, f := range findings {
-		if f.Category == domain.GuardSecret && f.Blocking {
+		if f.Category == domain.GuardSecret {
 			return true
 		}
 	}

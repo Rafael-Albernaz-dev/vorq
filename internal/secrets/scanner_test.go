@@ -93,6 +93,60 @@ func TestGenericRuleIgnoresPlaceholdersAndCode(t *testing.T) {
 	}
 }
 
+func TestSyntheticFixtureSeverity(t *testing.T) {
+	s, _ := NewScanner("")
+	fixture := "synthetic-xsrf"
+	fixtureAssignment := "token: '" + fixture + "'"
+	pem := strings.Replace(pemHeader, "OPENSSH ", "", 1)
+	joinedMarker := "non" + "synthetic-token"
+	markerWithDigit := fixture + "9"
+	for _, tc := range []struct {
+		path, line, value, rule string
+		blocking                bool
+	}{
+		{"src/collectors.controller.spec.ts", `'x-csrf-token': 'synthetic-xsrf'`, fixture, "generic-secret", false},
+		{"contract/v1/examples/invalid-forbidden.json", `"private_key": "synthetic-forbidden-field"`, "synthetic-forbidden-field", "generic-secret", false},
+		{"test/environment.ts", `IDENTITY_CLIENT_SECRET: 'rede-synthetic-test-secret'`, "rede-synthetic-test-secret", "generic-secret", false},
+		{"test/environment.ts", `ZITADEL_SERVICE_TOKEN: 'synthetic-token'`, "synthetic-token", "generic-secret", false},
+		{"receiving.integration-spec.ts", `accessToken: 'synthetic-session'`, "synthetic-session", "generic-secret", false},
+		{"receiving.integration-spec.ts", `'X-Csrf-Token': 'synthetic-csrf'`, "synthetic-csrf", "generic-secret", false},
+		{"receiving.integration-spec.ts", `private_key: 'synthetic-forbidden'`, "synthetic-forbidden", "generic-secret", false},
+		{"src/tests/input.ts", fixtureAssignment, fixture, "generic-secret", false},
+		{"src/__tests__/input.ts", fixtureAssignment, fixture, "generic-secret", false},
+		{"src/fixtures/input.json", fixtureAssignment, fixture, "generic-secret", false},
+		{"src/input.test.ts", fixtureAssignment, fixture, "generic-secret", false},
+		{"src/input_test.go", fixtureAssignment, fixture, "generic-secret", false},
+		{"src/contest/input.ts", fixtureAssignment, fixture, "generic-secret", true},
+		{"src/spec.input.ts", fixtureAssignment, fixture, "generic-secret", true},
+		{"src/fixtures", fixtureAssignment, fixture, "generic-secret", true},
+		{"src/input.spec.ts", `token: '` + joinedMarker + `'`, joinedMarker, "generic-secret", true},
+		{"src/input.spec.ts", `token: '` + markerWithDigit + `'`, markerWithDigit, "generic-secret", true},
+		{"src/input.spec.ts", `token: '` + password + `'`, password, "generic-secret", true},
+		{"src/input.spec.ts", fixtureAssignment + `, password: '` + password + `'`, password, "generic-secret", true},
+		{"src/input.spec.ts", fixtureAssignment + `, key: '` + ghToken + `'`, ghToken, "github-token", true},
+		{"src/input.spec.ts", awsKey, awsKey, "aws-access-key", true},
+		{"src/input.spec.ts", pem, pem, "private-key", true},
+		{"examples/url.txt", "postgres://user:" + fixture + "@localhost/app", fixture, "credential-url", true},
+		{"fixtures/.npmrc", "_authToken=" + fixture, fixture, "npmrc-auth", true},
+		{"tests/.env", "KEY=value", "", "sensitive-file", true},
+	} {
+		t.Run(tc.path+"/"+tc.rule, func(t *testing.T) {
+			for mode, findings := range map[string][]domain.GuardFinding{
+				"content": s.ScanContent(tc.path, tc.line),
+				"patch":   s.ScanPatch(patchFor(tc.path, tc.line)),
+			} {
+				if len(findings) != 1 || findings[0].Rule != tc.rule || findings[0].Blocking != tc.blocking {
+					t.Fatalf("%s: expected %s (blocking=%v), got %+v", mode, tc.rule, tc.blocking, findings)
+				}
+				f := findings[0]
+				if tc.value != "" && (strings.Contains(f.Excerpt, tc.value) || strings.Contains(f.Message, tc.value)) {
+					t.Fatalf("%s: finding exposed the matched value", mode)
+				}
+			}
+		})
+	}
+}
+
 func TestSensitivePaths(t *testing.T) {
 	s, _ := NewScanner("")
 	for _, p := range []string{".env", "deploy/.env.production", "certs/server.key", "keys/id_ed25519", "infra/terraform.tfstate", "gcp-service-account.json"} {

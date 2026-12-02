@@ -125,13 +125,15 @@ Every commit path (Studio review, `vorq commit`, `commit -a`, commit plans), eve
 
 | Finding | Effect |
 | :--- | :--- |
-| Secrets: private keys, AWS/GitHub/GitLab/Slack/Stripe/Google/OpenAI/Anthropic/npm/SendGrid/Twilio tokens, JWTs, URLs with a password, hard-coded `password`/`secret`/`token`/`api_key` values, and files like `.env`, `*.pem`, `*.key`, `id_ed25519`, `.netrc`, `credentials.json`, `*.tfstate` | **blocks** |
+| Private keys, recognized token formats (AWS, GitHub, GitLab, Slack, Stripe, Google, OpenAI, Anthropic, npm, SendGrid, Twilio and JWTs), URLs with a password, and sensitive files such as `.env`, `*.pem`, `*.key`, `id_ed25519`, `.netrc`, `credentials.json` and `*.tfstate` | **blocks** in all paths |
+| Heuristic `generic-secret` findings for hard-coded `password`, `secret`, `token` or `api_key` values | **blocks** by default. Explicitly marked synthetic test values warn |
 | Merge conflict markers (`<<<<<<<` / `>>>>>>>`) | **blocks** |
 | Added file above 5 MiB, forgotten debug code (`console.log`, `debugger`, `pdb.set_trace()`, …), paths differing only by letter case | warns, does not block |
 
 - **Commit** — only what is staged is checked (added lines and new files). The review lists the findings; when something blocks, confirming asks you to type `CONFIRMAR`. CLI: the commit stops unless `--allow-secrets` is given, which then asks for `CONFIRMAR`; scripts must pass `--allow-secrets --yes`. An override applies to that single operation and is reported in the result.
-- **Push** — before publishing, every commit that is not yet on any remote is checked one by one, so a secret added and removed later is still caught. A blocked push explains how to fix it (`git commit --amend`, `git rebase -i`, and revoking an exposed secret); vorq never rewrites history itself. The same typed override exists (`vorq push --allow-secrets`).
-- **AI** — a file with a possible secret is left out **whole** (diff and content), listed as not sent, and never recommended for the stage or included in a plan. This applies to commit messages, review, next-commit advice, plans, context documents and PR drafts.
+- **Push** — before publishing, every commit that is not yet on any remote is checked one by one, so a secret added and removed later is still caught. Secret warnings show the commit and location. A blocked push explains how to fix it (`git commit --amend`, `git rebase -i`, and revoking an exposed secret). Vorq never rewrites history itself. The same typed override exists (`vorq push --allow-secrets`).
+- **Synthetic test values** — a `generic-secret` finding is a warning when the value consists of lowercase ASCII words separated by hyphens and one word is exactly `synthetic` (for example, `synthetic-csrf`). The path must contain a directory named `test`, `tests`, `__tests__`, `fixtures` or `examples`, or the filename must match `*.spec.*`, `*.test.*`, `*-spec.*` or `*_test.go`. Prefer `fake-` or `example-` for new fictitious values.
+- **AI** — a file with any secret finding, including a synthetic-value warning, is left out **whole** (diff and content), listed as not sent, and never recommended for the stage or included in a plan. This applies to commit messages, review, next-commit advice, plans, context documents and PR drafts.
 - **Exceptions** for false positives: add `vorq:allow-secret` on the line, or list paths and rules in a versioned `.vorqsecrets-allow` at the repository root:
 
 ```text
@@ -141,7 +143,7 @@ testdata/**   aws-access-key,jwt
 *             debug-statement
 ```
 
-Globs without `/` match a file name at any depth; `**` matches any number of folders. Git hooks run outside vorq are not changed.
+Globs without `/` match a file name at any depth, and `**` matches any number of folders. Push checks each commit's patch, so an inline comment added in a later commit only applies to that later patch. The push check reads the path and rule allowlist from the workspace root. Git hooks run outside vorq are not changed.
 
 ---
 

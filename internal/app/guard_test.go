@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 	"testing"
@@ -168,6 +169,8 @@ func TestGuard_SuggestionNeverSendsSecretFiles(t *testing.T) {
 	}
 	writeCommitFile(t, dir, "service.go", "package service\n\nfunc Run() {}\n")
 	writeCommitFile(t, dir, "keys.txt", "aws "+guardAWS+"\n")
+	fixture := "synthetic-session"
+	writeCommitFile(t, dir, "receiving.spec.ts", fmt.Sprintf("accessToken: '%s'\n", fixture))
 	if err := a.StageFiles(ctx, dir, []string{"."}); err != nil {
 		t.Fatal(err)
 	}
@@ -180,10 +183,10 @@ func TestGuard_SuggestionNeverSendsSecretFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(sent, guardAWS) || strings.Contains(sent, "keys.txt") || !strings.Contains(sent, "service.go") {
+	if strings.Contains(sent, guardAWS) || strings.Contains(sent, fixture) || strings.Contains(sent, "keys.txt") || strings.Contains(sent, "receiving.spec.ts") || !strings.Contains(sent, "service.go") {
 		t.Fatalf("payload must hold only the safe file: %q", sent)
 	}
-	if len(p.Withheld) != 1 || p.Withheld[0] != "keys.txt" {
+	if len(p.Withheld) != 2 || p.Withheld[0] != "keys.txt" || p.Withheld[1] != "receiving.spec.ts" {
 		t.Fatalf("withheld files must be reported: %+v", p.Withheld)
 	}
 	if err = a.StageFiles(ctx, dir, []string{"-A"}); err != nil {
@@ -293,6 +296,31 @@ func TestCLI_GuardOverride(t *testing.T) {
 		}
 		if _, err := r.Exec(ctx, remote, "show-ref", "--verify", "refs/heads/main"); err != nil {
 			t.Fatal("override push did not publish")
+		}
+	})
+	t.Run("synthetic fixtures commit and push with warnings", func(t *testing.T) {
+		a, r, dir, remote := setupPushApp(t)
+		ctx := context.Background()
+		fixture := "synthetic-session"
+		writeCommitFile(t, dir, "test/receiving.integration-spec.ts", fmt.Sprintf("accessToken: '%s'\n", fixture))
+		if err := a.StageFiles(ctx, dir, []string{"."}); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"commit", "-m", "test: add fixture"}, {"push", "--yes"}} {
+			out, err := execIn(dir, "", binary, args...)
+			if err != nil || !strings.Contains(out, "1 aviso(s)") || !strings.Contains(out, "generic-secret") ||
+				!strings.Contains(out, "fake-") || !strings.Contains(out, "vorq:allow-secret") ||
+				strings.Contains(out, fixture) || strings.Contains(out, "Override registrado") {
+				t.Fatalf("%s must succeed with one masked warning: %v\n%s", args[0], err, out)
+			}
+		}
+		head, err := r.RevParseHead(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		published, err := r.Exec(ctx, remote, "rev-parse", "refs/heads/main")
+		if err != nil || strings.TrimSpace(published) != head {
+			t.Fatalf("remote HEAD %q differs from %s: %v", published, head, err)
 		}
 	})
 }

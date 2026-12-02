@@ -47,6 +47,9 @@ var credentialURL = regexp.MustCompile(`\b[a-zA-Z][a-zA-Z0-9+.-]*://[^\s:/@'"]+:
 
 var genericAssignment = regexp.MustCompile(`(?i)([a-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|auth[_-]?key|private[_-]?key)[a-z0-9_.-]*)["']?\s*(?::=|=>|=|:)\s*(?:"([^"\s]{8,})"|'([^'\s]{8,})'|([^\s"'` + "`" + `;,]{8,}))`)
 
+var testFilename = regexp.MustCompile(`(?:\.spec\.|\.test\.|-spec\.).+$|_test\.go$`)
+var syntheticWords = regexp.MustCompile(`^[a-z]+(?:-[a-z]+)+$`)
+
 // Key suffixes that name metadata about a secret, not the secret itself.
 var metadataKey = regexp.MustCompile(`(?i)(?:_|-|\.)?(?:name|type|url|uri|endpoint|path|file|env|header|field|length|len|count|hash|policy|regex|pattern|prompt|dir|ttl|expiry|expires|limit|key_id|id)$`)
 
@@ -166,6 +169,23 @@ func genericValue(p, key, value string, quoted bool) bool {
 	return entropy(value) >= 3.0
 }
 
+// syntheticFixture limits the severity change to explicitly marked test data.
+func syntheticFixture(p, value string) bool {
+	if !syntheticWords.MatchString(value) || !strings.Contains("-"+value+"-", "-synthetic-") {
+		return false
+	}
+	if testFilename.MatchString(path.Base(p)) {
+		return true
+	}
+	for _, component := range strings.Split(path.Dir(p), "/") {
+		switch component {
+		case "test", "tests", "__tests__", "fixtures", "examples":
+			return true
+		}
+	}
+	return false
+}
+
 // Mask shows only the edges of a value.
 func Mask(value string) string {
 	r := []rune(value)
@@ -214,20 +234,30 @@ func scanSecretLine(p, line string, n int) *domain.GuardFinding {
 			return &f
 		}
 	}
+	var warning *domain.GuardFinding
 	for _, loc := range genericAssignment.FindAllStringSubmatchIndex(line, -1) {
 		key := line[loc[2]:loc[3]]
-		for g, quoted := range map[int]bool{2: true, 3: true, 4: false} {
+		for g := 2; g <= 4; g++ {
 			if loc[2*g] < 0 {
 				continue
 			}
 			value := line[loc[2*g]:loc[2*g+1]]
-			if genericValue(p, key, value, quoted) {
-				f := finding("generic-secret", domain.GuardSecret, true, p, n, excerpt(line, loc[2*g], loc[2*g+1]), "hard-coded password, secret or token")
+			if !genericValue(p, key, value, g != 4) {
+				continue
+			}
+			start := loc[0]
+			ex := excerpt(line[start:loc[1]], loc[2*g]-start, loc[2*g+1]-start)
+			if !syntheticFixture(p, value) {
+				f := finding("generic-secret", domain.GuardSecret, true, p, n, ex, "hard-coded password, secret or token")
 				return &f
+			}
+			if warning == nil {
+				f := finding("generic-secret", domain.GuardSecret, false, p, n, ex, "synthetic value in test or example")
+				warning = &f
 			}
 		}
 	}
-	return nil
+	return warning
 }
 
 func debugFinding(p, line string, n int) *domain.GuardFinding {

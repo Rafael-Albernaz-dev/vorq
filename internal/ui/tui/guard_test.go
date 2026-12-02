@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Rafael-Albernaz-dev/vorq/internal/domain"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -56,5 +57,20 @@ func TestModel_GuardBlocksCommitUntilConfirmarTyped(t *testing.T) {
 	press(m, "enter")
 	if m.modal != modalGuard || core.pushCalls != 0 || !strings.Contains(m.guardBody(), "git commit --amend") || !strings.Contains(ansi.Strip(m.View()), "CONFIRMAR") {
 		t.Fatalf("blocked push must ask for CONFIRMAR and show remediation:\n%s", ansi.Strip(m.View()))
+	}
+}
+
+func TestGuardSummaryShowsRuleAndGuidanceForWarning(t *testing.T) {
+	summary := guardSummary(&domain.GuardReport{Findings: []domain.GuardFinding{{
+		Rule: "generic-secret", Category: domain.GuardSecret,
+		Path: "test/input.ts", Line: 1, Excerpt: "token: sy…rf",
+	}}})
+	for _, want := range []string{"Avisos", "generic-secret", "sy…rf", "fake-", "example-", "vorq:allow-secret"} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("want %q in summary %q", want, summary)
+		}
+	}
+	if strings.Contains(summary, domain.GuardOverrideWord) {
+		t.Fatalf("warning must not request an override: %q", summary)
 	}
 }
